@@ -16,7 +16,8 @@ source of truth for *why* each piece exists.
 ```bash
 bash scripts/setup.sh      # install deps (installs CPU torch; use the CUDA build on a GPU box)
 bash scripts/run_smoke.sh  # full pipeline on CPU + synthetic data, minutes — verify the toolchain
-bash scripts/run_all.sh    # real CIFAR-10 run on a single GPU, then build the PDF
+bash scripts/run_all.sh    # real CIFAR-10 run, sized for a small (~2 GB) GPU, then build the PDF
+bash scripts/run_big.sh    # full-scale run for a large GPU (main_big branch; full 10k + full attacks)
 bash scripts/make_paper.sh # figures -> LaTeX tables -> compile paper/main.pdf from current results/
 ```
 
@@ -36,6 +37,30 @@ python -m experiments.run_pipeline --config configs/cifar10_2gb.yaml --set eval.
   directly (e.g. `python -m figures.make_figures --results results --out figures`).
 - The PDF step needs a LaTeX toolchain with IEEEtran (`latexmk` preferred; falls back to
   `pdflatex`+`bibtex`). Everything except the final PDF works without LaTeX.
+
+## Running on this machine (git, env, and hard-won gotchas)
+
+This repo is on GitHub at `git@github.com:dost4frnd/adv_mamba.git` with two branches:
+- **`main`** — frozen snapshot of a *tractable, undertrained* PAPER-SCALE CANDIDATE run
+  (real CIFAR-10, `eval.subset=1000`) produced on a 2 GB laptop GPU; see `RUN_SUMMARY.pdf`.
+- **`main_big`** — the active dev branch; adds the full-scale big-GPU path. **Land code/doc
+  changes here, keep `main` frozen** unless told otherwise.
+
+Local env: deps live in a **venv at `.venv/`** (Python 3.14, torch 2.12 cu13) — invoke as
+`.venv/bin/python` or put `.venv/bin` on PATH; `scripts/*.sh` call bare `python`. GPU is a
+2 GB MX550 (~1.6 GB usable). CIFAR-10 is cached at `data/_cache/` (git-ignored, like `.venv/`).
+
+The authored `cifar10_2gb.yaml` does **not** run as-is here — two blockers, both handled:
+- **`amp: true` → NaN.** fp16 makes the selective-scan SSM loss NaN. Real runs use
+  `--set amp=false` (and `cifar10_big.yaml` ships with `amp: false`).
+- **Full-subset eval → OOM** (killed VS Code twice). The eval is now **memory-bounded**:
+  attacks/forwards run in mini-batches via the `eval.attack_batch` knob
+  (`_cat_attack`/`_robust_acc`/`_purify_batched`/`_n_eval_batched` in `run_pipeline.py`).
+  Math-equivalent to the original; this is what lets `eval.subset>=1000` fit on a small GPU.
+
+Beware: the smoke config has `reuse_ckpt: false` and writes to the same `results/ckpts/`,
+so **running smoke clobbers real checkpoints** — point smoke at a separate `out_dir`. For
+long runs, launch detached (`setsid nohup … &`) so an editor/agent teardown doesn't kill them.
 
 ## Architecture / big picture
 
@@ -90,12 +115,15 @@ across the purifier, the pipeline, the figures, and the paper:
 
 ## Configs
 
-`configs/smoke.yaml` (CPU, synthetic, seconds-to-minutes) and `configs/cifar10_2gb.yaml`
-(real CIFAR-10, sized for a ~2 GB GPU — proof-of-correctness, not paper-scale). To go
+Three configs: `configs/smoke.yaml` (CPU, synthetic, seconds-to-minutes),
+`configs/cifar10_2gb.yaml` (real CIFAR-10, sized for a ~2 GB GPU — proof-of-correctness),
+and `configs/cifar10_big.yaml` (full-scale for a large GPU: full 10k test set, longer-
+trained purifier, larger model, full attack budget; run via `scripts/run_big.sh`). To go
 paper-scale, scale up `classifier.d_model`/`depth`, `purifier.base_channels`/`epochs`,
-and especially `eval.subset` to ≥1000 (ideally the full 10k test set). Note
-`eot_on_standard: false` in the CIFAR config falls back to BPDA+Square on the heavy
-multi-step purifier to avoid OOM — flip on only with VRAM headroom.
+and especially `eval.subset` to ≥1000 (ideally the full 10k test set), and set
+`eval.attack_batch` to bound eval memory. Note `eot_on_standard: false` in the 2 GB config
+falls back to BPDA+Square on the heavy multi-step purifier to avoid OOM — flip on (as
+`cifar10_big.yaml` does) only with VRAM headroom.
 
 ## Conventions
 
