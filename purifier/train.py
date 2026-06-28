@@ -12,7 +12,7 @@ def train_diffusion(diffusion, train_loader, cfg, device):
     epochs = cfg.purifier.get("epochs", 3)
     max_steps = cfg.purifier.get("max_steps_per_epoch", None)
     use_amp = cfg.get("amp", False) and device.type == "cuda"
-    scaler = torch.cuda.amp.GradScaler(enabled=use_amp)
+    scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
 
     for ep in range(epochs):
         diffusion.train()

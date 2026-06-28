@@ -13,7 +13,7 @@ def train_classifier(model, train_loader, test_loader, cfg, device):
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=max(1, epochs))
     crit = nn.CrossEntropyLoss()
     use_amp = cfg.get("amp", False) and device.type == "cuda"
-    scaler = torch.cuda.amp.GradScaler(enabled=use_amp)
+    scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
 
     for ep in range(epochs):
         model.train()

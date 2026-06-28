@@ -1,0 +1,64 @@
+# Full end-to-end, paper-scale config for a LARGER GPU (target >= 16 GB VRAM).
+#
+# This is the "main_big" counterpart to cifar10_2gb.yaml. It uses the full 10k
+# CIFAR-10 test set and the full adaptive-attack budget, so the numbers are
+# intended to be reportable (not the tractable/undertrained draft produced on the
+# 2 GB laptop GPU). Expect a long run; scale batch_size / eval.attack_batch to
+# your VRAM.
+#
+# Notes:
+#  - amp is OFF: the pure-PyTorch selective-scan SSM is numerically unstable in
+#    fp16 (loss -> NaN). Keep amp=false unless/until fp16 stability is addressed.
+#  - The eval is memory-bounded (mini-batched via eval.attack_batch), so subset can
+#    safely be the full 10k; raise attack_batch on a big GPU for speed.
+seed: 0
+device: cuda
+amp: false           # fp16 makes the SSM loss NaN; correctness over speed
+out_dir: results
+reuse_ckpt: true     # reuse trained checkpoints across re-runs
+
+data:
+  dataset: cifar10
+  root: ./data/_cache
+  batch_size: 128    # scale to VRAM (256+ on a big GPU)
+  workers: 4
+
+classifier:
+  name: vision_mamba
+  patch: 4
+  d_model: 128       # larger than the 2gb config (96); scale with VRAM
+  depth: 6
+  d_state: 16
+  expand: 2
+  bidirectional: true
+  epochs: 50         # full training
+  lr: 0.003
+  wd: 0.05
+  surrogate_width: 64
+
+purifier:
+  base_channels: 64  # stronger denoiser than the 2gb config (32)
+  t_dim: 128
+  timesteps: 1000
+  t_star: 100
+  ddim_steps: 20
+  accel_steps: 1     # 1 = single-step (consistency-style); >1 = few-step DDIM
+  struct_strength: 0.5
+  freq_cutoff: 0.5
+  freq_atten: 0.3
+  epochs: 200        # the main lever for real robustness: train the purifier long
+  lr: 0.0002
+  max_steps_per_epoch: null   # full epochs (no step cap)
+
+eval:
+  configs: [none, standard, accelerated, structural, full]
+  eps: 0.03137         # 8/255 L-inf
+  subset: 10000        # FULL CIFAR-10 test set
+  attack_batch: 128    # memory-bounded eval chunk; scale to VRAM
+  pgd_steps: 40
+  eot_samples: 20
+  square_queries: 5000
+  n_draws: 10
+  eot_on_standard: true   # full EOT on the multi-step purifier too (needs VRAM)
+  latency_iters: 20
+  sensitivity_noise: [0.05, 0.1, 0.2]

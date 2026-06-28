@@ -32,6 +32,23 @@ DRAFT banner. Numeric values in the paper auto-inject from `results/` and are pl
 until then. Raise `eval.subset` in `configs/cifar10_2gb.yaml` to >=1000 (ideally the full
 10k test set) and scale the model for paper-scale outputs.
 
+## Larger-GPU / full-scale run (this branch: `main_big`)
+
+`main` carries a tractable, *undertrained* PAPER-SCALE CANDIDATE run produced on a 2 GB
+laptop GPU (see `RUN_SUMMARY.pdf`). This branch adds a full-scale path for a bigger GPU
+(target >= ~16 GB VRAM):
+
+```bash
+bash scripts/run_big.sh      # full 10k test set + full adaptive-attack budget, then build the PDF
+```
+
+It uses `configs/cifar10_big.yaml`: full CIFAR-10 test set (`eval.subset=10000`), a longer-
+trained purifier (the main lever for real robustness), a larger classifier, and the full
+attack budget (`eot_on_standard=true`). The adversarial eval is **memory-bounded**
+(mini-batched via `eval.attack_batch`), so the full subset is safe — scale `batch_size` /
+`eval.attack_batch` / model size to your VRAM. AMP stays **off** (fp16 makes the
+selective-scan SSM loss NaN); keep it off unless fp16 stability is addressed.
+
 ## Repository layout
 
 ```
