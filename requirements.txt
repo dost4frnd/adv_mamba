@@ -1,0 +1,11 @@
+# Core (required)
+torch>=2.1
+torchvision>=0.16
+numpy>=1.24
+pyyaml>=6.0
+matplotlib>=3.7
+
+# Optional (pipeline degrades gracefully if missing)
+# lpips            # perceptual metric; falls back to "na" if absent
+# thop             # FLOPs counting; falls back to param count if absent
+# autoattack       # stronger AA suite; PGD+EOT is the primary adaptive attack regardless

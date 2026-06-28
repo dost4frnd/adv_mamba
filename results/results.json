@@ -1,0 +1,112 @@
+{
+  "provenance": {
+    "dataset": "cifar10",
+    "synthetic_data": false,
+    "eval_subset_images": 1000,
+    "classifier_d_model": 96,
+    "classifier_depth": 4,
+    "classifier_epochs": 3,
+    "purifier_epochs": 3,
+    "pgd_steps": 10,
+    "eot_samples": 4,
+    "n_draws": 3,
+    "device": "cuda",
+    "config_file": "configs/cifar10_2gb.yaml",
+    "paper_scale": true,
+    "warning": "Real dataset and a >=1000-image eval subset. These are candidate paper-scale numbers, but confirm subset size, attack budget, and seeds match what you report."
+  },
+  "rows": [
+    {
+      "config": "C0_clean",
+      "mode": "none",
+      "clean_acc": 0.582,
+      "latency_ms_per_img": 1.358,
+      "purify_psnr": 99.0,
+      "purify_ssim": 1.0,
+      "purify_lpips": 0.0,
+      "FGSM": 0.01,
+      "PGD": 0.004,
+      "Square_bb": 0.174,
+      "Transfer": 0.533
+    },
+    {
+      "config": "C1_standard",
+      "mode": "standard",
+      "clean_acc": 0.568,
+      "latency_ms_per_img": 5.172,
+      "purify_psnr": 24.718,
+      "purify_ssim": 0.8628,
+      "purify_lpips": 0.0229,
+      "BPDA_PGD": 0.044,
+      "Square_bb": 0.435,
+      "Transfer": 0.516
+    },
+    {
+      "config": "C2_accelerated",
+      "mode": "accelerated",
+      "clean_acc": 0.556,
+      "latency_ms_per_img": 1.735,
+      "purify_psnr": 24.901,
+      "purify_ssim": 0.8685,
+      "purify_lpips": 0.0256,
+      "EOT_PGD": 0.029,
+      "EOTPGD_robust_acc_mean": 0.0273,
+      "EOTPGD_robust_acc_all_n": 0.015,
+      "BPDA_PGD": 0.042,
+      "Square_bb": 0.432,
+      "Transfer": 0.497
+    },
+    {
+      "config": "C3_structural",
+      "mode": "structural",
+      "clean_acc": 0.565,
+      "latency_ms_per_img": 1.746,
+      "purify_psnr": 27.687,
+      "purify_ssim": 0.9314,
+      "purify_lpips": 0.0161,
+      "EOT_PGD": 0.015,
+      "EOTPGD_robust_acc_mean": 0.0133,
+      "EOTPGD_robust_acc_all_n": 0.007,
+      "BPDA_PGD": 0.021,
+      "Square_bb": 0.422,
+      "Transfer": 0.519
+    },
+    {
+      "config": "C4_full",
+      "mode": "full",
+      "clean_acc": 0.57,
+      "latency_ms_per_img": 1.766,
+      "purify_psnr": 26.618,
+      "purify_ssim": 0.9174,
+      "purify_lpips": 0.0283,
+      "EOT_PGD": 0.015,
+      "EOTPGD_robust_acc_mean": 0.0143,
+      "EOTPGD_robust_acc_all_n": 0.009,
+      "BPDA_PGD": 0.027,
+      "Square_bb": 0.428,
+      "Transfer": 0.531
+    }
+  ],
+  "sensitivity": {
+    "baseline": 0.582,
+    "drops": {
+      "B": {
+        "0.05": 0.0020000000000000018,
+        "0.1": 0.0010000000000000009,
+        "0.2": 0.0050000000000000044
+      },
+      "C": {
+        "0.05": 0.0010000000000000009,
+        "0.1": 0.0,
+        "0.2": -0.0040000000000000036
+      },
+      "delta": {
+        "0.05": -0.0030000000000000027,
+        "0.1": 0.007000000000000006,
+        "0.2": 0.015000000000000013
+      }
+    }
+  },
+  "eps": 0.03137,
+  "config_file": "configs/cifar10_2gb.yaml"
+}

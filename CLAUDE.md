@@ -1,0 +1,111 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+A reproducible research package for a paper: **accelerated diffusion/consistency
+purification as an adversarial defense for Vision Mamba (SSM) image classifiers**,
+evaluated under best-practice adaptive attacks. The whole repo is engineered so that
+*one command trains, evaluates, makes figures/tables, and compiles the IEEE PDF*.
+Read `RESEARCH_DESIGN.md` for the scientific framing (hypotheses, RQs); it is the
+source of truth for *why* each piece exists.
+
+## Commands
+
+```bash
+bash scripts/setup.sh      # install deps (installs CPU torch; use the CUDA build on a GPU box)
+bash scripts/run_smoke.sh  # full pipeline on CPU + synthetic data, minutes — verify the toolchain
+bash scripts/run_all.sh    # real CIFAR-10 run on a single GPU, then build the PDF
+bash scripts/make_paper.sh # figures -> LaTeX tables -> compile paper/main.pdf from current results/
+```
+
+Run the pipeline directly (this is the single entry point for all experiments):
+
+```bash
+python -m experiments.run_pipeline --config configs/smoke.yaml
+python -m experiments.run_pipeline --config configs/cifar10_2gb.yaml --set eval.subset=1000 classifier.epochs=30
+```
+
+- `--set` applies dotted YAML overrides (e.g. `eval.subset=1000`, `purifier.epochs=10`),
+  parsed as YAML so ints/floats/bools/lists work. This is how you tweak a run without
+  editing the config.
+- There is **no test suite, linter, or build system**. The smoke run *is* the integration
+  test — if `scripts/run_smoke.sh` produces `results/`, `figures/*.png`, and
+  `paper/main.pdf`, the toolchain is healthy. To test a single stage, run that module
+  directly (e.g. `python -m figures.make_figures --results results --out figures`).
+- The PDF step needs a LaTeX toolchain with IEEEtran (`latexmk` preferred; falls back to
+  `pdflatex`+`bibtex`). Everything except the final PDF works without LaTeX.
+
+## Architecture / big picture
+
+The codebase is a linear pipeline assembled in `experiments/run_pipeline.py:main`. To
+understand any part, start there — it wires every module together in execution order:
+
+1. **`data/datasets.py`** — CIFAR-10/100 via torchvision, with a **synthetic fallback**
+   that auto-engages when the dataset can't be downloaded (this is what makes the smoke
+   run offline). `dataset: synthetic` forces it.
+2. **`classifier/`** — `VisionMamba` (patch-embed → bidirectional SSM blocks → mean-pool
+   → linear head) in `model.py`, built on a **pure-PyTorch selective-scan SSM** in
+   `ssm.py` (no custom CUDA kernels, so it runs on CPU / tiny GPUs). `SmallCNN` is the
+   matched-scale comparator. `sensitivity.py` runs the **H1 B/C-vs-Δ probe** via
+   `model.set_probe(...)`, which injects noise into the input-dependent SSM projections.
+3. **`purifier/`** — `unet.py` (denoiser) + `diffusion.py` (`GaussianDiffusion`, with
+   `purify_single_step` and `purify_ddim`) + `modules.py` (`structure_preserve`,
+   `frequency_filter`). `purifier.py` is the key abstraction: one `Purifier.mode`
+   selects the defense, and `DefendedModel` = purifier → classifier as a single
+   stochastic module that attacks target.
+4. **`attacks/`** — `gradient.py` (FGSM/PGD), `adaptive.py` (`eot_pgd`, `bpda_pgd`),
+   `blackbox.py` (Square, transfer), `eval_harness.py` (`n_evaluation` for the
+   resubmit/stochastic-defense check).
+5. **`figures/make_figures.py`** + **`paper/build_tables.py`** — turn `results/` into
+   PNGs and LaTeX, consumed by `paper/main.tex`.
+
+### The five configurations (the spine of everything)
+
+`CONFIGS` in `run_pipeline.py` maps experiment IDs to `Purifier.mode` strings, and
+`Purifier._core` implements each. This mapping is load-bearing — keep it consistent
+across the purifier, the pipeline, the figures, and the paper:
+
+| ID | mode | meaning |
+|----|------|---------|
+| C0 | `none` | undefended classifier (identity purify) |
+| C1 | `standard` | multi-step DDIM purification |
+| C2 | `accelerated` | single-/few-step purification (`accel_steps`) |
+| C3 | `structural` | accelerated + edge/structure preservation |
+| C4 | `full` | frequency pre-filter + accelerated + structural (**proposed method**) |
+
+### Two things that are easy to get wrong
+
+- **`differentiable` flag.** `Purifier.purify(x, differentiable=...)` and
+  `DefendedModel.forward(x, differentiable=...)` must keep the graph (`True`) for adaptive
+  attacks (EOT-PGD) and drop it (`False`, `no_grad`) for clean/robust *measurement*. The
+  pipeline relies on this distinction; don't collapse it.
+- **The provenance / paper-scale gate.** `run_pipeline.py` computes
+  `paper_scale = (dataset != synthetic) and eval.subset >= 1000`. Until that's true,
+  every output is loudly flagged as a draft: `results/PROVENANCE.txt`, a `provenance`
+  block in `results.json`, watermarked figures, and a red DRAFT banner in the PDF. This
+  is an intentional integrity guardrail — **do not weaken or bypass it**, and do not
+  treat small/synthetic numbers as findings.
+
+## Configs
+
+`configs/smoke.yaml` (CPU, synthetic, seconds-to-minutes) and `configs/cifar10_2gb.yaml`
+(real CIFAR-10, sized for a ~2 GB GPU — proof-of-correctness, not paper-scale). To go
+paper-scale, scale up `classifier.d_model`/`depth`, `purifier.base_channels`/`epochs`,
+and especially `eval.subset` to ≥1000 (ideally the full 10k test set). Note
+`eot_on_standard: false` in the CIFAR config falls back to BPDA+Square on the heavy
+multi-step purifier to avoid OOM — flip on only with VRAM headroom.
+
+## Conventions
+
+- Single CLI pattern everywhere: `python -m <pkg>.<module> --config <yaml> [--set k=v ...]`,
+  via `common/config.py` (`base_arg_parser`, `load_config`, attribute-access `Config`).
+- Images are `[0,1]` tensors in the pipeline; `diffusion.py` converts to/from `[-1,1]`
+  internally (`_to_model`/`_from_model`).
+- Optional deps degrade gracefully: missing `lpips` → `"na"`, missing `thop` → param-count
+  fallback. Don't make them hard requirements.
+- This is **defensive** research: attacks exist only to evaluate/harden the defense on
+  public benchmarks (test-time evasion threat model; backdoors/training-time threats are
+  out of scope). Results and paper discussion are written only against real run numbers —
+  never fabricate values or hand-edit the auto-injected numbers in the paper.

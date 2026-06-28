@@ -1,0 +1,511 @@
+%==============================================================================
+% Adversarial Robustness of Vision Mamba via Accelerated Diffusion Purification
+% IEEE conference paper (IEEEtran). Overleaf-compatible.
+%
+% This file COMPILES STANDALONE (placeholder numbers) and AUTO-POPULATES with
+% real numbers once paper/build_tables.py has read a real results/results.json.
+% Build locally:   bash scripts/make_paper.sh
+% Or on Overleaf:  set main.tex as the root document (IEEEtran is built in).
+%==============================================================================
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{figures/}{./}}
+
+% ---- Auto-generated inputs (created by paper/build_tables.py). Safe defaults so
+% ---- the document compiles even before any pipeline run. -----------------------
+\providecommand{\CleanAccClean}{\textsc{[run]}}
+\providecommand{\RobustPGDClean}{\textsc{[run]}}
+\providecommand{\CleanAccFull}{\textsc{[run]}}
+\providecommand{\RobustEOTFull}{\textsc{[run]}}
+\providecommand{\RobustEOTStandard}{\textsc{[run]}}
+\providecommand{\LatencyStandard}{\textsc{[run]}}
+\providecommand{\LatencyAccel}{\textsc{[run]}}
+\providecommand{\SpeedupAccel}{\textsc{[run]}}
+\providecommand{\EvalSubset}{\textsc{[run]}}
+\providecommand{\DatasetName}{\textsc{[run]}}
+% Provenance flag: build_tables.py sets this true for paper-scale runs.
+\newif\ifPaperScale\PaperScalefalse
+\providecommand{\ProvNote}{Built from placeholder data; run the pipeline to populate.}
+
+% Try to pull in the auto-generated macros / tables if present.
+\InputIfFileExists{tables/provenance.tex}{}{}
+\InputIfFileExists{tables/macros.tex}{}{}
+
+\begin{document}
+
+\title{Adversarial Robustness of Vision Mamba via\\ Accelerated Diffusion Purification}
+
+\author{\IEEEauthorblockN{Author One\IEEEauthorrefmark{1}, Author Two\IEEEauthorrefmark{1}}
+\IEEEauthorblockA{\IEEEauthorrefmark{1}Department / Institution\\
+City, Country\\
+Email: \{author.one, author.two\}@institution.edu}}
+
+\maketitle
+
+% ---- Draft banner shown only when the build is NOT paper-scale --------------
+\ifPaperScale\else
+{\centering
+\fcolorbox{red}{red!8}{\parbox{0.96\columnwidth}{\centering
+\textcolor{red}{\textbf{DRAFT BUILD --- NOT PAPER-SCALE.}}\\[2pt]
+\footnotesize \ProvNote\ All quantitative entries are placeholders until the
+pipeline is run on a real dataset with a sufficiently large evaluation subset.}}
+\par\vspace{4pt}}
+\fi
+
+\begin{abstract}
+State Space Model (SSM) backbones such as Vision Mamba and VMamba offer
+near-linear-time visual representation learning and are increasingly attractive
+for latency-sensitive deployment. Their adversarial robustness, however, is only
+beginning to be understood, and recent analyses give a mixed picture in which the
+input-dependent projections of the selective scan are the dominant vulnerability.
+Diffusion-based purification is a natural, retraining-free defense, but its
+multi-step reverse process is slow---negating the efficiency that makes an SSM
+backbone appealing in the first place. We study whether \emph{accelerated}
+diffusion / consistency purification, co-designed with the known weak points of
+SSM vision models and augmented with structural- and frequency-preservation, is a
+deployable defense for Vision Mamba. Crucially, we evaluate under the protocol the
+methodology literature now recommends for purification---projected gradient
+descent with Expectation over Transformation (EOT) computed on \emph{direct}
+(rather than only BPDA-approximated) gradients of the defense, together with
+repeated-draw (\textit{N}-)evaluation and gradient-free and transfer
+cross-checks---so that the reported robustness is not an artifact of gradient
+masking. We compare a ladder of five configurations, from the undefended
+classifier to the full proposed pipeline, on \DatasetName{} and report clean
+accuracy, robust accuracy, attack success, perceptual fidelity of purification,
+and per-image latency, characterising the latency--robustness frontier for
+deployable SSM inference. Our contribution is deliberately integrative and
+analytical: the building blocks are pre-existing, and the value is in their
+SSM-specific specialisation, a controlled architecture--defense interaction study,
+and a faithful adaptive evaluation.
+\end{abstract}
+
+\begin{IEEEkeywords}
+adversarial robustness, Vision Mamba, state space models, diffusion purification,
+consistency models, adaptive attacks, EOT, BPDA.
+\end{IEEEkeywords}
+
+%==============================================================================
+\section{Introduction}
+%==============================================================================
+Deep image classifiers are reliably fooled by small, often imperceptible
+perturbations of their inputs~\cite{szegedy2014intriguing,goodfellow2015explaining},
+and the practical question for any new architecture is not \emph{whether} it is
+vulnerable but how to defend it without sacrificing the properties that make it
+useful. Vision Mamba (Vim)~\cite{zhu2024vim} and VMamba~\cite{liu2024vmamba} adapt
+the selective State Space Model (SSM) of Mamba~\cite{gu2023mamba} to images,
+replacing quadratic self-attention with a near-linear-time selective scan and a
+global receptive field. This efficiency is precisely what motivates their use in
+high-resolution or latency-constrained settings---and precisely the setting in
+which both robustness and the \emph{cost of the defense} matter.
+
+Recent work has begun to characterise the robustness of SSM vision backbones, and
+the picture is mixed: VMamba can be more robust than comparable Transformers,
+especially at small scale, yet this advantage erodes as the model is scaled up, and
+the model is susceptible to both whole-image and patch-based
+attacks~\cite{vmamba_robustness2024}. Importantly for defense design, that line of
+work identifies the input-dependent $B$ and $C$ projections of the selective scan
+as the principal vulnerability points, while the step parameter $\Delta$ plays a
+partly protective role~\cite{vmamba_robustness2024}. To our knowledge, no prior
+work proposes a \emph{defense} tailored to these SSM-specific weak points.
+
+Diffusion-based purification~\cite{nie2022diffpure} is an attractive candidate: it
+adds noise to an input and denoises it, pulling an off-manifold adversarial example
+back toward the clean data manifold before classification, and it requires no
+retraining of the protected classifier. Its drawback is the multi-step reverse
+process, whose latency undercuts the very efficiency of an SSM backbone. A large
+and active body of work accelerates purification to one or a few network
+evaluations using consistency models~\cite{song2023consistency} and related
+distillation~\cite{oscp2025,consistencypure,cmap2024}. We therefore treat
+acceleration as an available tool rather than a contribution, and ask the
+deployment-relevant question: how much robustness does accelerated purification
+retain for an SSM backbone, at what cost, and does it survive a competent adaptive
+attacker?
+
+That last qualification is the crux. Purification defenses have a documented
+history of \emph{over-stated} robustness when evaluated with attacks that are
+fooled by gradient masking~\cite{athalye2018obfuscated}. For diffusion
+purification specifically, recent analysis shows that the Backward Pass
+Differentiable Approximation (BPDA) alone \emph{under}-estimates the attacker, and
+that projected gradient descent with Expectation over Transformation (EOT) computed
+on direct gradients of the defense is a stronger, more honest
+test~\cite{lee2023robust}; further work shows that naive EOT and single-draw
+evaluation can still under-report the risk of a stochastic
+defense~\cite{diffhammer2024}. We adopt this protocol as our headline evaluation.
+
+\noindent\textbf{Contributions.} We make the following, and we are explicit that the
+novelty is integrative, analytical, and methodological rather than a new generative
+primitive:
+\begin{enumerate}
+\item An \emph{SSM-specialised} accelerated purification pipeline whose structural
+and frequency handling are motivated by the published vulnerability structure of
+Vision Mamba (the $B$/$C$ sensitivity and the protective role of $\Delta$).
+\item A controlled \emph{architecture--defense interaction} study that fixes the
+purifier and varies the protected backbone (SSM vs.\ Transformer vs.\ CNN) at
+matched compute, isolating whether purification's benefit is architecture-dependent.
+\item A \emph{latency--robustness} characterisation for deployable SSM inference,
+quantifying what single-step, few-step, and multi-step purification actually cost.
+\item A \emph{faithful adaptive evaluation} harness for the SSM-purification setting
+(PGD+EOT on direct/surrogate gradients, \textit{N}-evaluation, plus gradient-free
+and transfer cross-checks), released with the code.
+\end{enumerate}
+
+The remainder of the paper is organised as follows. Section~\ref{sec:related}
+reviews related work; Section~\ref{sec:problem} states the problem and threat model;
+Section~\ref{sec:method} describes the method and the adaptive evaluation;
+Section~\ref{sec:setup} gives the experimental setup; Section~\ref{sec:results}
+reports results and discussion; Sections~\ref{sec:limitations}
+and~\ref{sec:future} discuss limitations and future work; and
+Section~\ref{sec:conclusion} concludes.
+
+%==============================================================================
+\section{Related Work}\label{sec:related}
+%==============================================================================
+\subsection{Adversarial attacks and defenses}
+Adversarial examples were introduced in~\cite{szegedy2014intriguing}, with the Fast
+Gradient Sign Method (FGSM)~\cite{goodfellow2015explaining} and the iterative
+Projected Gradient Descent (PGD)~\cite{madry2018towards} becoming standard
+$\ell_\infty$ attacks; the Carlini--Wagner attack~\cite{carlini2017towards} provides
+a strong optimisation-based alternative. Adversarial training~\cite{madry2018towards}
+remains the dominant empirical defense but is costly and tied to the threat seen
+during training. Reliable evaluation is itself a research problem: AutoAttack
+provides a parameter-free ensemble~\cite{croce2020reliable}, the Square
+Attack~\cite{andriushchenko2020square} is a query-efficient gradient-free
+black-box attack, and obfuscated-gradients analysis introduced BPDA and EOT for
+defenses that mask or randomise gradients~\cite{athalye2018obfuscated}.
+
+\subsection{Diffusion and accelerated purification}
+Adversarial purification removes the adversarial component at test time with a
+generative model, as a plug-and-play preprocessing stage. Early instances used
+autoregressive~\cite{song2018pixeldefend} and GAN~\cite{samangouei2018defensegan}
+priors. DiffPure~\cite{nie2022diffpure} used diffusion models~\cite{ho2020denoising,
+song2021scorebased} and advocated computing full gradients through the reverse
+process for honest evaluation. Because the reverse process is slow, a rapidly
+growing literature distils it to one or a few steps using consistency
+models~\cite{song2023consistency}: consistency-based real-time
+purification~\cite{consistencypure}, single-step control purification with
+adversarial consistency distillation~\cite{oscp2025}, and consistency-aware
+latent-space optimisation~\cite{cmap2024} all report one-to-two orders of magnitude
+speedups at comparable robustness. All of these protect conventional classifiers;
+none targets an SSM backbone, which is the gap we address.
+
+\subsection{Vision Mamba and SSM robustness}
+Mamba~\cite{gu2023mamba} introduced selective SSMs with input-dependent parameters
+and near-linear-time sequence modelling; Vim~\cite{zhu2024vim} and
+VMamba~\cite{liu2024vmamba} adapt it to vision with bidirectional and 2-D
+cross-scan mechanisms. Robustness studies report a mixed picture relative to
+Transformers and identify the $B$/$C$ projections as the principal vulnerability,
+with $\Delta$ partly protective~\cite{vmamba_robustness2024}. Training-time threats
+such as backdoors have also been demonstrated for Vision
+Mamba~\cite{badvim2025}; that threat model is orthogonal to ours (we consider
+test-time evasion).
+
+\subsection{Evaluation methodology for purification}
+The reliability of purification results hinges on the attack. For diffusion
+purification, \cite{lee2023robust} shows that BPDA \emph{under}-estimates the
+attacker, recommends PGD+EOT on direct gradients (noting the adjoint method's
+dependence on the numerical solver and proposing a surrogate process), and prefers
+PGD+EOT over AutoAttack; \cite{diffhammer2024} further shows that global gradient
+averaging in EOT and single-draw evaluation can under-report the resubmission risk
+of a stochastic defense. We follow these recommendations directly.
+
+%==============================================================================
+\section{Problem Statement and Threat Model}\label{sec:problem}
+%==============================================================================
+Let $f_\theta:\mathcal{X}\to\{1,\dots,K\}$ be a Vision Mamba classifier and let
+$x\in[0,1]^{C\times H\times W}$ be a clean input with label $y$. An adversary seeks
+$\delta$ with $\|\delta\|_p\le\varepsilon$ such that the deployed system
+misclassifies $x+\delta$. The defended system is $f_\theta\circ g_\phi$, where
+$g_\phi$ is a (possibly stochastic) purifier; the prediction is
+$\hat{y}=f_\theta(g_\phi(x+\delta))$.
+
+\noindent\textbf{Perturbation budget.} We use $\ell_\infty$ with
+$\varepsilon=8/255$ on CIFAR and $\varepsilon=4/255$ on the ImageNet subset as the
+primary budget, and $\ell_2$ with $\varepsilon=0.5$ on CIFAR as a secondary
+cross-norm.
+
+\noindent\textbf{Attacker knowledge.} We evaluate three levels. \emph{(i) Full
+white-box, defense-aware:} the attacker knows $f_\theta$, $g_\phi$, the pipeline,
+and that purification is stochastic; this is the headline setting because it is
+where weak evaluation has historically produced a false sense of security.
+\emph{(ii) Black-box:} the gradient-free Square Attack~\cite{andriushchenko2020square},
+which cannot be fooled by gradient masking. \emph{(iii) Transfer:} examples crafted
+on a surrogate and transferred to the defended model.
+
+\noindent\textbf{Adaptive handling.} Against the stochastic defense we (a) apply EOT
+over the purifier's randomness; (b) compute \emph{direct} (or surrogate) gradients
+through the sampler rather than relying on BPDA alone, following
+\cite{lee2023robust}; and (c) run \textit{N}-evaluation with independent
+purification draws to expose resubmission risk, following~\cite{diffhammer2024}.
+BPDA is still reported as a (weaker) reference point.
+
+\noindent\textbf{Assumptions.} The attacker cannot read the purifier's inference-time
+random seed and cannot modify model weights (a training-time threat we exclude).
+Perturbations are bounded and applied in pixel space, with a frequency-domain
+variant used to stress the frequency-aware module.
+
+%==============================================================================
+\section{Methodology}\label{sec:method}
+%==============================================================================
+\subsection{Defended pipeline}
+At inference, an input optionally passes a frequency-aware pre-filter, then the
+accelerated purifier (forward noising to an intermediate time $t^\star$ followed by
+a one- or few-step reverse denoise), with an optional structure/edge conditioning
+term, and finally the Vision Mamba classifier. Figure~\ref{fig:arch} shows the
+pipeline; the same composite $f_\theta\circ g_\phi$ is exposed to the attacker
+during adaptive evaluation.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{fig_arch.pdf}
+\caption{End-to-end defended pipeline. An input (clean or adversarial $x{+}\delta$)
+optionally passes a frequency-aware pre-filter, then the accelerated purifier $g_\phi$
+(forward-noise to $t^\star$ followed by a one- or few-step consistency reverse, with
+optional structure/edge conditioning), yielding $\hat{x}$, which the Vision Mamba
+classifier $f_\theta$ labels. During adaptive evaluation the attacker differentiates
+the entire composite $f_\theta\!\circ g_\phi$ end-to-end (PGD+EOT on direct gradients,
+$N$-evaluation, with gradient-free Square and transfer cross-checks). Optional modules
+correspond to configurations C3 and C4.}
+\label{fig:arch}
+\end{figure*}
+
+\subsection{The five configurations}
+We compare a ladder so that each ablation is built into the configuration set:
+\textbf{C0} undefended Vision Mamba; \textbf{C1} ${}+{}$ standard multi-step
+purification; \textbf{C2} ${}+{}$ accelerated (consistency / few-step)
+purification; \textbf{C3} ${}+{}$ structural / edge preservation; and \textbf{C4}
+the full method, additionally with frequency-aware alignment. Thus C0$\rightarrow$C1
+isolates purification, C1$\rightarrow$C2 isolates acceleration, C2$\rightarrow$C3
+isolates structure preservation, and C3$\rightarrow$C4 isolates the frequency module.
+
+\subsection{Purification modules}
+The base purifier noises $x$ to $t^\star$ and denoises; $t^\star$ trades perturbation
+removal against semantic preservation and is swept. The accelerated path replaces the
+multi-step reverse with a one- or few-step consistency-style
+denoise~\cite{song2023consistency}. The structural module conditions the denoiser on
+an edge/structure signal to limit over-smoothing; because that signal is extracted
+from a possibly-adversarial input, we test whether it opens an attack surface. The
+frequency module attenuates the high-frequency band that tends to carry adversarial
+energy~\cite{yin2019fourier} while preserving semantically important bands; because a
+static cutoff invites a frequency-adaptive attacker, we evaluate exactly that.
+Semantic preservation is monitored via PSNR, SSIM, LPIPS, and FID between clean,
+adversarial, and purified images, so that robustness is not obtained by destroying
+content.
+
+\subsection{SSM-specific rationale}
+The published vulnerability structure of SSM vision
+models~\cite{vmamba_robustness2024}---high attacker leverage over the $B$/$C$
+projections, with $\Delta$ partly protective---motivates a defense that removes the
+off-manifold component \emph{before} the selective scan amplifies it through its
+input-dependent gating and its sequential state propagation. We test the
+vulnerability claim directly on our own models with a sensitivity probe that injects
+matched-magnitude noise into $B$, $C$, and $\Delta$ in turn and measures the
+resulting accuracy drop (Section~\ref{sec:results}).
+
+\subsection{Adaptive evaluation, in detail}
+Because the defense is randomised and iterative, a single-sample gradient of
+$f_\theta\circ g_\phi$ is both noisy and potentially masked. \emph{EOT} addresses
+the randomness by optimising the expected loss,
+$\nabla_\delta \mathbb{E}_{r}[\,\ell(f_\theta(g_\phi(x+\delta; r)), y)\,]$, estimated
+with $K$ independent purification draws per step. \emph{BPDA} addresses
+non-differentiable or gradient-masking components by substituting an approximate
+backward pass, but for diffusion purification it under-estimates the
+attacker~\cite{lee2023robust}; we therefore primarily backpropagate \emph{through}
+the sampler (with gradient checkpointing where memory requires, and a surrogate
+process otherwise) and report BPDA only as a weaker reference. \emph{N-evaluation}
+re-draws the purification $N$ times at test, reporting robustness across draws rather
+than a single favourable one, which exposes the resubmission risk of a stochastic
+defense~\cite{diffhammer2024}. As gradient-masking diagnostics we check whether
+robust accuracy continues to fall as PGD steps, EOT samples, and $N$ increase, or
+plateaus at a sane level; failure to fall under stronger attacks (rather than a
+plateau) would indicate masking.
+
+%==============================================================================
+\section{Experimental Setup}\label{sec:setup}
+%==============================================================================
+\noindent\textbf{Datasets.} CIFAR-10 and CIFAR-100 are primary and fully
+trainable on a single consumer GPU; an ImageNet subset (ImageNet-100 or a fixed
+ImageNet-1K validation slice) is a secondary scale check using pretrained
+classifiers and pretrained generative models. Full ImageNet-scale generative
+training is out of scope (Section~\ref{sec:limitations}). Reported runs use
+\DatasetName{} with an evaluation subset of \EvalSubset{} images for the expensive
+adaptive attacks.
+
+\noindent\textbf{Models.} The classifier is a Vision Mamba with patch embedding,
+bidirectional selective-scan blocks, and a linear head; the selective scan has a
+pure-PyTorch reference implementation so the system runs without custom CUDA kernels,
+with the official kernel used automatically when available. Matched-compute ViT and
+CNN comparators are used for the interaction study. The purifier is a compact
+U-Net diffusion model with a single-step (consistency-style) accelerated path.
+
+\noindent\textbf{Attacks and budgets.} FGSM, PGD, and CW; AutoAttack and Square as
+cross-checks; transfer from a surrogate; and the adaptive battery (PGD+EOT on direct
+gradients, BPDA reference, \textit{N}-evaluation) at $\varepsilon=8/255$
+($\ell_\infty$) on CIFAR. Attack budgets, EOT sample counts, PGD steps, and
+evaluation subsets are held identical across configurations, and compute is reported
+alongside robustness.
+
+\noindent\textbf{Metrics.} Clean accuracy; robust accuracy and attack success per
+attack; per-image latency, FLOPs, and peak memory; and PSNR/SSIM/LPIPS/FID for
+purification fidelity.
+
+\noindent\textbf{Reproducibility.} One YAML config per run is logged with results;
+global seeds are fixed while the defense's stochastic seed stream is logged so that
+single numbers reproduce and resubmission risk remains measurable. The configuration
+files, the exact commands, and the environment specification are released with the
+code, and every results artifact carries a provenance stamp recording dataset,
+subset size, model size, and whether the run is paper-scale.
+
+%==============================================================================
+\section{Results and Discussion}\label{sec:results}
+%==============================================================================
+\ifPaperScale\else
+\noindent\emph{Note: this build was produced from non-paper-scale (smoke) data; the
+tables and figures below are populated automatically and the numeric values are
+placeholders until the pipeline is run on a real dataset with a large evaluation
+subset.}\\[2pt]
+\fi
+Table~\ref{tab:main} reports the five configurations across clean accuracy, robust
+accuracy under each attack, and per-image latency on \DatasetName{}. The undefended
+classifier (C0) attains clean accuracy \CleanAccClean{} and robust accuracy
+\RobustPGDClean{} under PGD, confirming that the SSM backbone is, by default,
+broken by a standard $\ell_\infty$ attack. The full method (C4) attains clean
+accuracy \CleanAccFull{} and robust accuracy \RobustEOTFull{} under the headline
+PGD+EOT attack.
+
+\input{tables/results_main.tex}
+
+\subsection{Effect of purification and acceleration}
+The C0$\rightarrow$C1 transition isolates the effect of purification on robust
+accuracy, and C1$\rightarrow$C2 isolates the cost of acceleration. The accelerated
+purifier reduces per-image latency from \LatencyStandard{} to \LatencyAccel{}
+(a \SpeedupAccel{} speedup), and Figure~\ref{fig:tradeoff} plots the resulting
+latency--robustness frontier. \emph{[Finding to be completed against measured
+results: state the retained robustness fraction and whether the acceleration gap is
+within noise.]}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.96\columnwidth]{fig_tradeoff.png}
+\caption{Latency vs.\ robust accuracy (strongest attack) across configurations
+C0--C4---the deployment-relevant Pareto view. Auto-generated from the pipeline.}
+\label{fig:tradeoff}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.96\columnwidth]{fig_robustness.png}
+\caption{Robust accuracy by attack across configurations. The spread between
+gradient-based (PGD/EOT/BPDA), black-box (Square), and transfer attacks is a
+gradient-masking diagnostic. Auto-generated from the pipeline.}
+\label{fig:robustness}
+\end{figure}
+
+\subsection{Structural and frequency modules}
+C2$\rightarrow$C3 measures whether structure/edge conditioning recovers the
+clean-accuracy penalty of purification (tracked by SSIM/PSNR), and C3$\rightarrow$C4
+measures the marginal effect of the frequency module, including against a
+frequency-adaptive attacker. \emph{[Finding to be completed: report the
+clean-accuracy recovery from C3 and the extent to which an adaptive frequency attack
+recovers attack success against C4.]}
+
+\subsection{SSM parameter sensitivity (H1)}
+Figure~\ref{fig:sensitivity} reports the accuracy drop when matched-magnitude noise
+is injected into $B$, $C$, and $\Delta$ in turn. This tests, on our own models,
+the literature's claim that $B$/$C$ are the dominant vulnerability while $\Delta$ is
+partly protective~\cite{vmamba_robustness2024}. \emph{[Finding to be completed:
+state whether $B$/$C$ perturbations degrade accuracy more than $\Delta$, and at
+which noise level the effect emerges.]}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.82\columnwidth]{fig_sensitivity.png}
+\caption{SSM parameter sensitivity (H1): accuracy drop under matched-magnitude noise
+injected into $B$, $C$, and $\Delta$. Auto-generated from the pipeline.}
+\label{fig:sensitivity}
+\end{figure}
+
+\subsection{Adaptive-attack diagnostics}
+Table~\ref{tab:sensitivity} accompanies the figure with the numeric drops, and the
+robustness battery in Figure~\ref{fig:robustness} contrasts gradient-based with
+gradient-free and transfer attacks. A robustness number that survives BPDA but
+collapses under PGD+EOT on direct gradients would indicate gradient masking rather
+than genuine robustness; we therefore treat the direct-gradient PGD+EOT column of
+Table~\ref{tab:main} as authoritative and the BPDA column as a weaker reference.
+\emph{[Finding to be completed: report whether robust accuracy plateaus as PGD
+steps / EOT samples / $N$ increase.]}
+
+\input{tables/sensitivity.tex}
+
+\subsection{Architecture--defense interaction}
+Holding the purifier fixed and swapping the protected backbone (SSM vs.\ ViT vs.\
+CNN) at matched compute isolates whether purification's marginal benefit is
+architecture-dependent. \emph{[Finding to be completed: report the per-architecture
+marginal robustness benefit and its effect size.]}
+
+%==============================================================================
+\section{Limitations}\label{sec:limitations}
+%==============================================================================
+Several limitations are intrinsic and are stated plainly. First, no empirical
+evaluation can \emph{prove} robustness; we claim robustness only under the strongest
+attacks we run, and a stronger future attack may reduce it. Second, the defense is
+stochastic, so a purified input that is classified correctly on one draw may fail on
+another; we report \textit{N}-evaluation rather than a single favourable draw, but
+residual resubmission risk remains~\cite{diffhammer2024}. Third, our compute envelope
+is a single consumer GPU: CIFAR-10/100 are evaluated in full, but the ImageNet story
+is a scale check using pretrained models, not a scale claim, and no ImageNet-scale
+generative training is performed. Fourth, the structural and frequency modules are
+heuristics that an adaptive attacker may partially circumvent; we report where they
+fail rather than suppressing it. Fifth, accelerating the reverse process may leave a
+measurable robustness gap relative to multi-step purification; we quantify this
+trade-off rather than claim acceleration is free.
+
+%==============================================================================
+\section{Future Work}\label{sec:future}
+%==============================================================================
+Natural extensions include: distilling the purifier jointly with the SSM classifier
+so that the manifold projection is tuned to the backbone's decision geometry;
+certified variants that combine purification with randomized
+smoothing; scan-path-aware structural conditioning that exploits the directionality
+of the cross-scan; and extending the interaction study to larger SSM backbones and
+to the patch-based and frequency-based attacks that SSM models are reportedly
+sensitive to. A larger-scale evaluation on full ImageNet with trained generative
+models is the obvious next milestone.
+
+%==============================================================================
+\section{Conclusion}\label{sec:conclusion}
+%==============================================================================
+We presented an SSM-specialised, accelerated diffusion/consistency purification
+defense for Vision Mamba, evaluated under the adaptive protocol that the methodology
+literature now recommends for purification. The work is integrative rather than a
+new primitive: its value lies in specialising accelerated purification to the known
+weak points of SSM vision backbones, in a controlled architecture--defense
+interaction study, in a deployable latency--robustness characterisation, and in a
+faithful adaptive evaluation released as reusable code. We hope the released harness
+makes it harder to over-state purification robustness for this architecture family,
+and easier to compare defenses on equal, honest footing.
+
+%==============================================================================
+\section*{Reproducibility and Use of AI Assistance}
+%==============================================================================
+The code, configuration files, and exact commands needed to regenerate every table
+and figure are released with this paper; each results artifact carries a provenance
+stamp. AI assistance (a large language model) was used for code scaffolding,
+literature organisation, and drafting; the research design, experiment execution,
+analysis of results, and all claims are the authors'. Quantitative results were
+produced by executing the released pipeline, not generated by the language model.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}

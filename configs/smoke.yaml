@@ -1,0 +1,53 @@
+# Smoke config: tiny + CPU-friendly. Verifies the whole pipeline end-to-end in minutes.
+# Falls back to a synthetic dataset if CIFAR can't be downloaded.
+seed: 0
+device: cpu          # set to cuda on your GPU box
+amp: false
+out_dir: results
+reuse_ckpt: false
+
+data:
+  dataset: synthetic # use 'cifar10' on a real run; synthetic keeps the smoke test offline
+  batch_size: 8
+  workers: 0
+  synthetic_train: 256
+  synthetic_test: 64
+
+classifier:
+  name: vision_mamba
+  patch: 4
+  d_model: 48
+  depth: 2
+  d_state: 8
+  expand: 2
+  bidirectional: true
+  epochs: 1
+  lr: 0.003
+  wd: 0.05
+  surrogate_width: 24
+
+purifier:
+  base_channels: 24
+  t_dim: 64
+  timesteps: 100
+  t_star: 30
+  ddim_steps: 4
+  accel_steps: 1       # 1 = single-step (consistency-style); >1 = few-step DDIM
+  struct_strength: 0.5
+  freq_cutoff: 0.5
+  freq_atten: 0.3
+  epochs: 1
+  lr: 0.0002
+  max_steps_per_epoch: 20
+
+eval:
+  configs: [none, standard, accelerated, structural, full]
+  eps: 0.03137         # 8/255
+  subset: 32
+  pgd_steps: 5
+  eot_samples: 2
+  square_queries: 60
+  n_draws: 3
+  eot_on_standard: true
+  latency_iters: 3
+  sensitivity_noise: [0.05, 0.1, 0.2]

@@ -1,0 +1,19 @@
+==============================================================================
+PAPER-SCALE CANDIDATE
+==============================================================================
+
+Real dataset and a >=1000-image eval subset. These are candidate paper-scale numbers, but confirm subset size, attack budget, and seeds match what you report.
+
+dataset                 : cifar10
+synthetic_data          : False
+eval_subset_images      : 1000
+classifier_d_model      : 96
+classifier_depth        : 4
+classifier_epochs       : 3
+purifier_epochs         : 3
+pgd_steps               : 10
+eot_samples             : 4
+n_draws                 : 3
+device                  : cuda
+config_file             : configs/cifar10_2gb.yaml
+paper_scale             : True

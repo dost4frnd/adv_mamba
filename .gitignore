@@ -1,0 +1,25 @@
+# Python environment (5 GB; recreate with scripts/setup.sh)
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+
+# Datasets (re-downloadable via torchvision)
+data/_cache/
+
+# LaTeX build aux (PDF is tracked; aux regenerates)
+*.aux
+*.log
+*.out
+*.fls
+*.fdb_latexmk
+*.blg
+*.bbl
+*.toc
+*.synctex.gz
+
+# OS
+.DS_Store
+
+# Claude Code local settings
+.claude/settings.local.json

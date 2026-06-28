@@ -1,0 +1,55 @@
+# Sized for a single ~2 GB NVIDIA GPU on real CIFAR-10.
+# This is proof-of-correctness / small-scale, NOT paper-scale. Scale d_model/depth/
+# base_channels/subset up on a larger GPU for stronger numbers. Watch VRAM: the
+# adaptive EOT attack on the multi-step 'standard' purifier is the heaviest step --
+# set eot_on_standard:false to fall back to BPDA+Square there if you hit OOM.
+seed: 0
+device: cuda
+amp: true            # mixed precision to save VRAM
+out_dir: results
+reuse_ckpt: true     # reuse trained checkpoints across re-runs
+
+data:
+  dataset: cifar10
+  root: ./data/_cache
+  batch_size: 16
+  workers: 2
+
+classifier:
+  name: vision_mamba
+  patch: 4
+  d_model: 96
+  depth: 4
+  d_state: 8
+  expand: 2
+  bidirectional: true
+  epochs: 20
+  lr: 0.003
+  wd: 0.05
+  surrogate_width: 32
+
+purifier:
+  base_channels: 32
+  t_dim: 128
+  timesteps: 200
+  t_star: 40
+  ddim_steps: 10
+  accel_steps: 1
+  struct_strength: 0.5
+  freq_cutoff: 0.5
+  freq_atten: 0.3
+  epochs: 30
+  lr: 0.0002
+  max_steps_per_epoch: null
+
+eval:
+  configs: [none, standard, accelerated, structural, full]
+  eps: 0.03137         # 8/255 L-inf
+  subset: 256
+  pgd_steps: 20
+  eot_samples: 8
+  square_queries: 500
+  n_draws: 5
+  eot_on_standard: false   # use BPDA+Square on multi-step purifier to stay within 2 GB
+  latency_iters: 10
+  sensitivity_noise: [0.05, 0.1, 0.2]

@@ -1,0 +1,6 @@
+config,mode,clean_acc,BPDA_PGD,EOTPGD_robust_acc_all_n,EOTPGD_robust_acc_mean,EOT_PGD,FGSM,PGD,Square_bb,Transfer,latency_ms_per_img,purify_lpips,purify_psnr,purify_ssim
+C0_clean,none,0.582,,,,,0.01,0.004,0.174,0.533,1.358,0.0,99.0,1.0
+C1_standard,standard,0.568,0.044,,,,,,0.435,0.516,5.172,0.0229,24.718,0.8628
+C2_accelerated,accelerated,0.556,0.042,0.015,0.0273,0.029,,,0.432,0.497,1.735,0.0256,24.901,0.8685
+C3_structural,structural,0.565,0.021,0.007,0.0133,0.015,,,0.422,0.519,1.746,0.0161,27.687,0.9314
+C4_full,full,0.57,0.027,0.009,0.0143,0.015,,,0.428,0.531,1.766,0.0283,26.618,0.9174
